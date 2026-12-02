@@ -20,6 +20,10 @@ from winbox.setup.installer.prereqs import (  # noqa: F401
     grant_libvirt_access,
 )
 from winbox.setup.installer.downloads import (  # noqa: F401
+    LIGOLO_AGENT_EXE,
+    LIGOLO_AGENT_SHA256,
+    LIGOLO_AGENT_URL,
+    LIGOLO_AGENT_ZIP,
     OPENSSH_URL,
     OPENSSH_ZIP,
     PYTHON_EMBED_URL,
@@ -40,6 +44,7 @@ from winbox.setup.installer.downloads import (  # noqa: F401
     _sha256,
     _virtiofs_cache_path,
     _virtiofs_iso_member,
+    download_ligolo_agent,
     download_openssh,
     download_python,
     download_python_embed,

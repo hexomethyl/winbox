@@ -13,6 +13,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from winbox.cli import cli
+from winbox.setup import installer
 from winbox.vm import GuestAgentError
 
 
@@ -24,8 +25,12 @@ def iso(tmp_path):
 
 
 def _run_setup_with_failure(runner, cfg, iso, exc):
-    """Drive `winbox setup` to the point where a pipeline phase raises `exc`."""
-    fake_installer = MagicMock()
+    """Drive `winbox setup` to the point where a pipeline phase raises `exc`.
+
+    The fake is specced on the real facade, so a pipeline step the facade
+    does not export fails here exactly as it would crash the real setup.
+    """
+    fake_installer = MagicMock(spec=installer)
     fake_installer.check_prereqs.return_value = []
     fake_installer.boot_for_provisioning.side_effect = exc
 
