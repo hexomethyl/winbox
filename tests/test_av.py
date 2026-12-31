@@ -465,13 +465,16 @@ class TestEnableNeedsRebootWhenServiceDisabled:
         carries the answer to the frontend.
         """
         import winbox.mcp as m
+        import winbox.mcp._common as _common
 
         fn = m.av_enable.fn if hasattr(m.av_enable, "fn") else m.av_enable
         outcome = EnableOutcome(
             reboot_required=True, start_types_unwritten=tuple(unwritten)
         )
         with (
-            patch.object(m, "_ensure_vm_ready", return_value=(MagicMock(), MagicMock(), ga)),
+            # av_enable calls _common._ensure_vm_ready: patching the winbox.mcp
+            # re-export left the real one live (Config.load() + `virsh start`)
+            patch.object(_common, "_ensure_vm_ready", return_value=(MagicMock(), MagicMock(), ga)),
             patch("winbox.defender.enable", return_value=outcome),
         ):
             return fn()

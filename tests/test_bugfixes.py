@@ -505,12 +505,14 @@ class TestWaitTimeoutAccuracy:
             ga.wait(timeout=0.1, interval=0.01)
 
     def test_vm_wait_shutdown_uses_monotonic(self):
-        from winbox.vm.lifecycle import VM, VMState
+        from winbox.vm.lifecycle import VM
 
         vm = VM.__new__(VM)
         vm.name = "test"
 
-        vm.state = MagicMock(side_effect=[VMState.RUNNING, VMState.RUNNING, VMState.RUNNING])
+        # wait_shutdown polls is_off(), not state(): mocking state left the real
+        # `virsh domstate` running on every poll
+        vm.is_off = MagicMock(return_value=False)
 
         with (
             patch("time.monotonic", side_effect=[0.0, 0.5, 1.5]),

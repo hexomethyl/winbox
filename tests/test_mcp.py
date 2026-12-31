@@ -3126,9 +3126,12 @@ class TestKdbgListTools:
             truncated_reason="cycle detected at ETHREAD list entry 0xffffae0012345578",
         )
 
+        # include_current (default) walks the live vCPUs through the RSP reader,
+        # whose CET probe reaches the real guest: mock it like the other walks
         with patch("winbox.mcp._kdbg_threads._kdbg_get_store"), \
              patch("winbox.mcp._kdbg_threads._kdbg_find_process", return_value=target), \
-             patch("winbox.mcp._kdbg_threads._kdbg_list_threads", return_value=walked):
+             patch("winbox.mcp._kdbg_threads._kdbg_list_threads", return_value=walked), \
+             patch("winbox.mcp._kdbg_threads._kdbg_list_current_vcpu_threads", return_value=[]):
             result = _mcp_result(kdbg_threads(1234))
 
         assert result["pid"] == 1234

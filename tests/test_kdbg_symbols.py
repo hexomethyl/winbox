@@ -30,6 +30,12 @@ from winbox.kdbg.symbols import (
 )
 
 
+def _no_eprocess_fallback(monkeypatch) -> None:
+    """These fakes carry no _KPCR.CurrentPrcb, so resolve_nt_base falls back to
+    the EPROCESS walk, which needs a live guest (CET probe + RSP reader)."""
+    monkeypatch.setattr(symbols, "_discover_kernel_cr3_via_eprocess", lambda cfg, store: None)
+
+
 class TestResolveNtBaseMzGuard:
     """resolve_nt_base derives nt's base from IDT[0] = KiDivideErrorFault. On
     KVA-Shadow/KPTI guests IDT[0] is the KiDivideErrorFaultShadow trampoline, so
@@ -81,6 +87,7 @@ class TestResolveNtBaseMzGuard:
             raise SymbolLoadError(f"unmapped VA 0x{va:x}")
 
         monkeypatch.setattr(symbols, "_pagewalk_read", fake_pw)
+        _no_eprocess_fallback(monkeypatch)
 
     def test_valid_mz_returns_base(self, monkeypatch, tmp_path):
         from winbox.kdbg.symbols import resolve_nt_base
@@ -152,6 +159,7 @@ class TestResolveNtBaseKvasShadowFallback:
             raise SymbolLoadError(f"unmapped VA 0x{va:x}")
 
         monkeypatch.setattr(symbols, "_pagewalk_read", fake_pw)
+        _no_eprocess_fallback(monkeypatch)
 
     def test_shadow_handler_resolves(self, monkeypatch, tmp_path):
         """IDT[0] points to KiDivideErrorFaultShadow — shadow RVA hits first."""
@@ -239,6 +247,7 @@ class TestResolveNtBaseEfaultSkipsToNextKpcr:
             raise SymbolLoadError(f"unmapped VA 0x{va:x}")
 
         monkeypatch.setattr(symbols, "_pagewalk_read", fake_pw)
+        _no_eprocess_fallback(monkeypatch)
         assert resolve_nt_base(
             self._cfg(tmp_path), {"KiDivideErrorFault": self.RVA},
         ) == self.BASE
@@ -264,6 +273,7 @@ class TestResolveNtBaseEfaultSkipsToNextKpcr:
         monkeypatch.setattr(symbols, "debug_snapshot", lambda cfg: nullcontext(snapshot))
         monkeypatch.setattr(symbols, "_pagewalk_read",
             lambda *a, **kw: (_ for _ in ()).throw(SymbolLoadError("PML4E not present")))
+        _no_eprocess_fallback(monkeypatch)
         with pytest.raises(SymbolLoadError, match="could not resolve"):
             resolve_nt_base(
                 self._cfg(tmp_path), {"KiDivideErrorFault": 0x100000},

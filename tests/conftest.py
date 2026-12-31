@@ -1,5 +1,7 @@
 """Shared test fixtures for winbox CLI tests."""
 
+import os
+import subprocess
 from contextlib import ExitStack
 from unittest.mock import MagicMock, patch
 
@@ -49,6 +51,56 @@ def bootstrapped_vm(request):
         restore_snapshot(SNAPSHOT_READY)
     except Exception:
         pass
+
+
+# libvirt CLIs a unit test must never execute: a leaked call reaches the host's
+# real libvirt, which once booted a developer's `winbox` VM mid-suite.
+_LIBVIRT_CLIS = frozenset({"virsh", "virt-install"})
+
+
+def _program_name(args) -> str:
+    if isinstance(args, (str, bytes, os.PathLike)):
+        words = os.fsdecode(args).split(maxsplit=1)
+        program = words[0] if words else ""
+    else:
+        program = os.fsdecode(args[0]) if args else ""
+    return os.path.basename(program)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_libvirt(request, monkeypatch):
+    """Fail any non-integration test that spawns virsh or virt-install.
+
+    Guards ``Popen.__init__`` itself, so every spawn path (subprocess.run,
+    check_output, asyncio, ``from subprocess import Popen``) is covered, while
+    tests that mock ``subprocess.run``/``Popen`` never reach it. The spawn is
+    refused with an AssertionError and the test fails at teardown even when
+    the code under test swallows that error (several callers catch Exception).
+    """
+    if request.node.get_closest_marker("integration"):
+        yield
+        return
+    blocked: list[str] = []
+    real_init = subprocess.Popen.__init__
+
+    def guarded_init(self, args, *rest, **kwargs):
+        for spawned in (args, kwargs.get("executable")):
+            if spawned is not None and _program_name(spawned) in _LIBVIRT_CLIS:
+                blocked.append(_program_name(spawned))
+                raise AssertionError(
+                    f"unit test spawned the real {_program_name(spawned)}"
+                )
+        real_init(self, args, *rest, **kwargs)
+
+    monkeypatch.setattr(subprocess.Popen, "__init__", guarded_init)
+    yield
+    if blocked:
+        pytest.fail(
+            f"unit test spawned the real {', '.join(sorted(set(blocked)))}: mock "
+            "the libvirt boundary (winbox.vm.virsh.virsh_run, the GuestAgent "
+            "transport, winbox.kdbg.hmp) or mark the test integration",
+            pytrace=False,
+        )
 
 
 @pytest.fixture
