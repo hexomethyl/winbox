@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import os
+import re
+import shlex
 import shutil
 import subprocess
 import tempfile
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from rich.console import Console
+from rich.markup import escape
 
 from winbox import data as _data
 from winbox.setup.installer.prereqs import _find_mkisofs, ensure_default_network
@@ -297,13 +302,8 @@ def create_disk(cfg: Config) -> None:
     console.print("[green][+][/] Disk created")
 
 
-def run_virt_install(cfg: Config, windows_iso: str) -> None:
-    """Run virt-install to create and boot the VM for Phase 1 (ISO install)."""
-    ensure_default_network()
-    console.print("[blue][*][/] Installing Windows VM (this takes ~10-15 minutes)...")
-    console.print(f"    Monitor with: virsh console {cfg.vm_name}")
-    console.print()
-
+def _virt_install_cmd(cfg: Config, windows_iso: str) -> list[str]:
+    """The virt-install command line that builds the VM for Phase 1."""
     cmd = [
         "virt-install",
         "--connect", "qemu:///system",
@@ -335,8 +335,120 @@ def run_virt_install(cfg: Config, windows_iso: str) -> None:
         ]
     else:
         cmd += ["--graphics", "vnc,listen=127.0.0.1"]
+    return cmd
 
-    subprocess.run(cmd, check=True)
+
+def _split_domain_docs(text: str) -> list[str]:
+    """Split ``virt-install --print-xml`` output into its ``<domain>`` docs."""
+    return re.findall(r"<domain\b.*?</domain>", text, re.S)
+
+
+def _define_via_xml_hook(cfg: Config, cmd: list[str]) -> None:
+    """Create the VM from virt-install's XML after passing it through
+    ``cfg.vm_xml_hook``.
+
+    virt-install prints two documents for a UEFI install with media: the
+    install-phase domain (``<on_reboot>destroy</on_reboot>``, CD boot) and the
+    final one. It boots the first as a transient domain and persists the
+    second; this does the same with the hooked XML.
+    """
+    console.print(f"[blue][*][/] Applying VM_XML_HOOK: {escape(cfg.vm_xml_hook)}")
+    argv = shlex.split(cfg.vm_xml_hook)
+    prog = argv[0] if argv else ""
+    if not prog or not (
+        shutil.which(prog)
+        or (os.path.isfile(prog) and os.access(prog, os.X_OK))
+    ):
+        raise RuntimeError(f"VM_XML_HOOK is not an executable command: {prog}")
+
+    printed = subprocess.run(
+        cmd + ["--print-xml", "--dry-run"], capture_output=True, text=True,
+    )
+    if printed.returncode != 0:
+        raise RuntimeError(
+            f"virt-install --print-xml failed (exit {printed.returncode}): "
+            f"{printed.stderr.strip()}"
+        )
+    docs = _split_domain_docs(printed.stdout)
+    if len(docs) == 2:
+        phases = [("install", docs[0]), ("final", docs[1])]
+    elif len(docs) == 1:
+        phases = [("final", docs[0])]
+    else:
+        raise RuntimeError(
+            f"virt-install --print-xml produced {len(docs)} <domain> documents, "
+            f"expected 1 or 2"
+        )
+
+    hooked: dict[str, str] = {}
+    for phase, xml in phases:
+        result = subprocess.run(
+            argv, input=xml, capture_output=True, text=True,
+            env={**os.environ, "WINBOX_XML_PHASE": phase,
+                 "WINBOX_VM_NAME": cfg.vm_name},
+        )
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"VM_XML_HOOK failed for the {phase} XML "
+                f"(exit {result.returncode}): {result.stderr.strip()}"
+            )
+        out = result.stdout.strip()
+        try:
+            root = ET.fromstring(out)
+            if root.tag != "domain":
+                raise ValueError(f"root element is <{root.tag}>, not <domain>")
+        except (ET.ParseError, ValueError) as err:
+            raise RuntimeError(
+                f"VM_XML_HOOK returned invalid domain XML for the {phase} phase: {err}"
+            ) from err
+        name = root.findtext("name")
+        if name != cfg.vm_name:
+            raise RuntimeError(
+                f"VM_XML_HOOK renamed the domain to {name!r}; "
+                f"it must stay {cfg.vm_name!r}"
+            )
+        hooked[phase] = out + "\n"
+
+    paths: dict[str, str] = {}
+    try:
+        for phase, xml in hooked.items():
+            with tempfile.NamedTemporaryFile(
+                "w", prefix=f"winbox-{phase}-", suffix=".xml", delete=False,
+            ) as f:
+                paths[phase] = f.name
+                f.write(xml)
+        if "install" in paths:
+            virsh_run("create", paths["install"])
+            try:
+                virsh_run("define", paths["final"])
+            except RuntimeError:
+                # Don't leave the transient install domain running.
+                virsh_run("destroy", cfg.vm_name, check=False)
+                raise
+        else:
+            virsh_run("define", paths["final"])
+            virsh_run("start", cfg.vm_name)
+    finally:
+        for path in paths.values():
+            Path(path).unlink(missing_ok=True)
+
+
+def run_virt_install(cfg: Config, windows_iso: str) -> None:
+    """Run virt-install to create and boot the VM for Phase 1 (ISO install).
+
+    With ``cfg.vm_xml_hook`` set, virt-install only prints the domain XML,
+    which goes through the hook before winbox defines and starts it.
+    """
+    ensure_default_network()
+    console.print("[blue][*][/] Installing Windows VM (this takes ~10-15 minutes)...")
+    console.print(f"    Monitor with: virsh console {cfg.vm_name}")
+    console.print()
+
+    cmd = _virt_install_cmd(cfg, windows_iso)
+    if cfg.vm_xml_hook:
+        _define_via_xml_hook(cfg, cmd)
+    else:
+        subprocess.run(cmd, check=True)
     console.print("[green][+][/] VM installation started")
 
     # UEFI shows "Press any key to boot from CD or DVD..." — send keypresses

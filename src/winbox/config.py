@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -47,6 +48,12 @@ class Config:
         "https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/"
         "stable-virtio/virtio-win.iso"
     )
+    # Optional domain-XML hook for `winbox setup`: a command string that
+    # receives a libvirt domain XML on stdin and must print domain XML on
+    # stdout. Run once per virt-install phase (WINBOX_XML_PHASE=install|final,
+    # WINBOX_VM_NAME=<vm_name>); the domain name must stay unchanged. Empty
+    # = virt-install defines and starts the domain itself.
+    vm_xml_hook: str = ""
     # The config file load() actually read, so persist() can write back to the
     # same file even when it set WINBOX_DIR (which would otherwise repoint
     # config_file). None for a directly-constructed Config; set by load().
@@ -194,6 +201,7 @@ class Config:
             "KDBG_PAGEWALK": "kdbg_pagewalk",
             "TUNNEL_PROXY_PORT": "tunnel_proxy_port",
             "TUNNEL_API_PORT": "tunnel_api_port",
+            "VM_XML_HOOK": "vm_xml_hook",
         }
         int_fields = {"vm_ram", "vm_cpus", "vm_disk", "tunnel_proxy_port", "tunnel_api_port"}
         bool_fields = {"kdbg_pagewalk"}
@@ -231,6 +239,14 @@ class Config:
             # authenticate with silently mangled credentials.
             if attr not in {"vm_password", "vm_user"}:
                 value = os.path.expandvars(os.path.expanduser(value))
+            if attr == "vm_xml_hook":
+                # A command line: expand ~ at the start of every word, not
+                # only at the start of the value (``python3 ~/hook.py``).
+                value = re.sub(
+                    r"(?<!\S)~[^\s/]*",
+                    lambda m: os.path.expanduser(m.group()),
+                    value,
+                )
             if attr in int_fields:
                 try:
                     parsed = int(value)

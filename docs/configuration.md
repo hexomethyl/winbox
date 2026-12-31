@@ -30,6 +30,20 @@ WINBOX_DIR=~/.winbox
 VIRTIO_ISO_URL=https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/stable-virtio/virtio-win.iso
 ```
 
+## Domain XML Hook
+
+```bash
+VM_XML_HOOK=python3 ~/bin/my-hook.py --flag
+```
+
+Used only by `winbox setup`. Instead of letting virt-install define the VM,
+winbox runs `virt-install --print-xml --dry-run` and pipes each domain XML
+through the hook: domain XML on stdin, domain XML on stdout. The hook runs
+once per virt-install phase with `WINBOX_XML_PHASE=install|final` and
+`WINBOX_VM_NAME` set; winbox then boots the install XML transiently and
+defines the final one, as virt-install does. The hook must keep the domain
+`<name>` unchanged; a non-zero exit or invalid XML aborts setup.
+
 ## Filesystem Layout
 
 ```

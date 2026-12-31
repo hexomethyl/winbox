@@ -202,6 +202,15 @@ class TestConfigOverrides:
         cfg = Config._apply_overrides(Config(), config_file)
         assert cfg.vm_name == "expanded"
 
+    def test_vm_xml_hook_is_a_string_with_tilde_expanded(self, tmp_path):
+        config_file = tmp_path / "config"
+        config_file.write_text("VM_XML_HOOK=python3 ~/h.py --x\n")
+        cfg = Config._apply_overrides(Config(), config_file)
+        assert cfg.vm_xml_hook == f"python3 {Path.home()}/h.py --x"
+
+    def test_vm_xml_hook_defaults_to_empty(self):
+        assert Config().vm_xml_hook == ""
+
     def test_credentials_not_expanded(self, tmp_path, monkeypatch):
         # A '$', '${...}' or leading '~' in a password/username must be
         # preserved verbatim — expansion would silently mangle credentials.

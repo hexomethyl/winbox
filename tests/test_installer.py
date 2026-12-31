@@ -869,6 +869,180 @@ class TestVirtInstallDisplay:
         assert "vnc,listen=127.0.0.1" not in cmd
 
 
+_REAL_RUN = subprocess.run
+
+_DOMAIN = """<domain type="kvm">
+  <name>winbox</name>
+  <devices>
+    <emulator>/usr/bin/qemu-system-x86_64</emulator>
+  </devices>
+  {extra}
+</domain>
+"""
+_TWO_DOCS = (
+    _DOMAIN.format(extra="<on_reboot>destroy</on_reboot>")
+    + _DOMAIN.format(extra="<on_reboot>restart</on_reboot>")
+)
+
+
+class TestRunVirtInstallHook:
+    """VM_XML_HOOK: virt-install only prints the XML, each phase goes through
+    the hook, and winbox reproduces virt-install's create-install-then-
+    define-final sequence with the result."""
+
+    def _cfg(self, tmp_path, hook=""):
+        from winbox.config import Config
+
+        cfg = Config(winbox_dir=tmp_path / ".winbox")
+        cfg.vm_xml_hook = hook
+        return cfg
+
+    def _hook(self, tmp_path, body):
+        script = tmp_path / "hook.sh"
+        script.write_text("#!/bin/sh\n" + body)
+        script.chmod(0o755)
+        return str(script)
+
+    def _run(self, cfg, print_xml=_TWO_DOCS):
+        """Run run_virt_install; return (virt-install calls, virsh calls).
+
+        virsh calls are ``(verb, arg, file content or None, check)``, the
+        content read at call time since the temp files are removed after.
+        """
+        from winbox.setup.installer import unattend as installer_unattend
+
+        vi_calls, virsh_calls = [], []
+
+        def fake_run(args, **kwargs):
+            if args[0] == "virt-install":
+                vi_calls.append((args, kwargs))
+                return subprocess.CompletedProcess(args, 0, stdout=print_xml, stderr="")
+            return _REAL_RUN(args, **kwargs)
+
+        def fake_virsh(*args, check=True):
+            path = Path(args[1])
+            content = path.read_text() if path.is_file() else None
+            virsh_calls.append((args[0], args[1], content, check))
+            return subprocess.CompletedProcess(
+                args, 1 if args[0] == "send-key" else 0, stdout="", stderr=""
+            )
+
+        with (
+            patch.object(installer_unattend, "ensure_default_network"),
+            patch.object(installer_unattend, "virsh_run", side_effect=fake_virsh),
+            patch("winbox.setup.installer.unattend.time.sleep"),
+            patch("winbox.setup.installer.unattend.subprocess.run", side_effect=fake_run),
+        ):
+            run_virt_install(cfg, "/tmp/windows.iso")
+        return vi_calls, virsh_calls
+
+    @staticmethod
+    def _domain_calls(virsh_calls):
+        return [c for c in virsh_calls if c[0] != "send-key"]
+
+    def test_no_hook_runs_virt_install_directly(self, tmp_path):
+        vi_calls, virsh_calls = self._run(self._cfg(tmp_path))
+
+        assert len(vi_calls) == 1
+        cmd, kwargs = vi_calls[0]
+        assert "--print-xml" not in cmd
+        assert kwargs == {"check": True}
+        assert self._domain_calls(virsh_calls) == []
+
+    def test_two_phases_go_through_the_hook_then_create_and_define(self, tmp_path):
+        log = tmp_path / "phases.log"
+        hook = self._hook(
+            tmp_path,
+            f'echo "$WINBOX_XML_PHASE $WINBOX_VM_NAME" >> {log}\n'
+            "sed 's#/usr/bin/qemu-system-x86_64#/opt/x#'\n",
+        )
+
+        vi_calls, virsh_calls = self._run(self._cfg(tmp_path, hook))
+
+        assert len(vi_calls) == 1
+        assert vi_calls[0][0][-2:] == ["--print-xml", "--dry-run"]
+        assert log.read_text() == "install winbox\nfinal winbox\n"
+        domain_calls = self._domain_calls(virsh_calls)
+        assert [c[0] for c in domain_calls] == ["create", "define"]
+        for verb, path, content, _ in domain_calls:
+            assert "/opt/x" in content
+            assert "/usr/bin/qemu-system-x86_64" not in content
+            assert not Path(path).exists(), "temp XML must be removed"
+        assert "<on_reboot>destroy</on_reboot>" in domain_calls[0][2]
+        assert "<on_reboot>restart</on_reboot>" in domain_calls[1][2]
+
+    def test_single_document_is_defined_then_started(self, tmp_path):
+        hook = self._hook(tmp_path, "cat\n")
+
+        _, virsh_calls = self._run(
+            self._cfg(tmp_path, hook),
+            print_xml=_DOMAIN.format(extra=""),
+        )
+
+        domain_calls = self._domain_calls(virsh_calls)
+        assert [c[0] for c in domain_calls] == ["define", "start"]
+        assert domain_calls[1][1] == "winbox"
+
+    def test_hook_failure_names_the_phase(self, tmp_path):
+        hook = self._hook(tmp_path, "cat >/dev/null\necho broken >&2\nexit 3\n")
+
+        with pytest.raises(RuntimeError, match=r"install XML \(exit 3\): broken"):
+            self._run(self._cfg(tmp_path, hook))
+
+    def test_renaming_hook_is_rejected(self, tmp_path):
+        hook = self._hook(tmp_path, "sed 's#<name>winbox</name>#<name>other</name>#'\n")
+
+        with pytest.raises(RuntimeError, match="renamed the domain to 'other'"):
+            self._run(self._cfg(tmp_path, hook))
+
+    def test_invalid_xml_from_hook_is_rejected(self, tmp_path):
+        hook = self._hook(tmp_path, "cat >/dev/null\necho '<domain>'\n")
+
+        with pytest.raises(RuntimeError, match="invalid domain XML for the install phase"):
+            self._run(self._cfg(tmp_path, hook))
+
+    def test_non_executable_hook_is_rejected(self, tmp_path):
+        with pytest.raises(RuntimeError, match="not an executable command"):
+            self._run(self._cfg(tmp_path, str(tmp_path / "missing-hook")))
+
+    def test_unexpected_document_count_is_rejected(self, tmp_path):
+        hook = self._hook(tmp_path, "cat\n")
+
+        with pytest.raises(RuntimeError, match="produced 0 <domain> documents"):
+            self._run(self._cfg(tmp_path, hook), print_xml="")
+
+    def test_failed_define_destroys_the_transient_install_domain(self, tmp_path):
+        hook = self._hook(tmp_path, "cat\n")
+        cfg = self._cfg(tmp_path, hook)
+        from winbox.setup.installer import unattend as installer_unattend
+
+        calls = []
+
+        def fake_run(args, **kwargs):
+            if args[0] == "virt-install":
+                return subprocess.CompletedProcess(args, 0, stdout=_TWO_DOCS, stderr="")
+            return _REAL_RUN(args, **kwargs)
+
+        def fake_virsh(*args, check=True):
+            calls.append((args, check))
+            if args[0] == "define":
+                raise RuntimeError("virsh define failed: nope")
+            return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+
+        with (
+            patch.object(installer_unattend, "ensure_default_network"),
+            patch.object(installer_unattend, "virsh_run", side_effect=fake_virsh),
+            patch("winbox.setup.installer.unattend.subprocess.run", side_effect=fake_run),
+            pytest.raises(RuntimeError, match="virsh define failed"),
+        ):
+            run_virt_install(cfg, "/tmp/windows.iso")
+
+        assert [a[0] for a, _ in calls] == ["create", "define", "destroy"]
+        assert calls[2] == (("destroy", "winbox"), False)
+        for args, _ in calls[:2]:
+            assert not Path(args[1]).exists(), "temp XML must be removed"
+
+
 class TestSpicePayloadGate:
     """spice-guest-tools is packed into provision.zip only when the build is
     --display spice (and only best-effort — never required). The guest script
