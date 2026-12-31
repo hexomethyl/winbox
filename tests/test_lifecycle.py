@@ -813,3 +813,45 @@ class TestAgentChannelConnected:
         ) as reader:
             assert vm.agent_connected() is True
         reader.assert_called_once_with(vm.name)
+
+
+class TestManagedsaveBlockers:
+    """QEMU cannot save a domain with an assigned host device or a required
+    invariant TSC; suspend uses these reasons to refuse up front."""
+
+    def _call(self, vm, proc):
+        with patch(_LC, return_value=proc) as run:
+            blockers = vm.managedsave_blockers()
+        assert run.call_args[0] == ("dumpxml", vm.name)
+        return blockers
+
+    def test_reports_hostdev_and_invtsc(self, vm):
+        xml = """<domain type='kvm'>
+          <name>winbox</name>
+          <cpu mode='host-passthrough'>
+            <feature policy='disable' name='hypervisor'/>
+            <feature policy='require' name='invtsc'/>
+          </cpu>
+          <devices>
+            <hostdev mode='subsystem' type='mdev' model='vfio-pci'>
+              <source><address uuid='8f3c1b7e-2d4a-4c6b-9e1f-5a7d3c2b1e90'/></source>
+            </hostdev>
+          </devices>
+        </domain>"""
+        assert self._call(vm, _proc(xml)) == [
+            "host device (hostdev) attached",
+            "invariant TSC (invtsc) required",
+        ]
+
+    def test_plain_domain_has_no_blockers(self, vm):
+        xml = """<domain type='kvm'>
+          <name>winbox</name>
+          <cpu mode='host-passthrough'>
+            <feature policy='optional' name='invtsc'/>
+          </cpu>
+          <devices><disk type='file' device='disk'/></devices>
+        </domain>"""
+        assert self._call(vm, _proc(xml)) == []
+
+    def test_virsh_failure_is_no_blockers(self, vm):
+        assert self._call(vm, _proc(returncode=1, stderr="error: no such domain")) == []

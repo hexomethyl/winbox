@@ -137,8 +137,19 @@ def suspend(ctx: click.Context) -> None:
         console.print(f"[yellow][!][/] VM is not running (state: {state.value})")
         return
 
+    if blockers := vm.managedsave_blockers():
+        console.print(
+            f"[red][-][/] Cannot save VM state (managedsave is blocked by: "
+            f"{', '.join(blockers)}) — use [bold]winbox down[/] instead"
+        )
+        raise SystemExit(1)
+
     console.print("[blue][*][/] Saving VM state...")
-    vm.suspend()
+    try:
+        vm.suspend()
+    except RuntimeError as e:
+        console.print(f"[red][-][/] managedsave failed: {escape(str(e))}")
+        raise SystemExit(1)
     console.print("[green][+][/] VM state saved — resume with [bold]winbox up[/]")
 
 

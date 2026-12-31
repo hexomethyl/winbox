@@ -122,6 +122,8 @@ def mock_env(cfg):
     vm.exists.return_value = True
     vm.disk_usage.return_value = 6_979_321_856
     vm.snapshot_list.return_value = ["clean"]
+    # A bare MagicMock is truthy and would trip suspend's managedsave guard.
+    vm.managedsave_blockers.return_value = []
 
     import importlib
 

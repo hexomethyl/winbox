@@ -2440,6 +2440,14 @@ class TestLifecycleTeardown:
         assert "restored-ok" in ga.exec("echo restored-ok", timeout=60).stdout
 
     def test_suspend_and_resume(self, run, vm, ga):
+        if vm.managedsave_blockers():
+            # A domain QEMU cannot save (hostdev, invtsc=require) must be
+            # refused up front and left running, not half-saved.
+            r = run("suspend", expect_ok=False)
+            assert r.exit_code == 1
+            assert "managedsave is blocked" in r.output
+            assert vm.state() == VMState.RUNNING
+            return
         run("suspend")
         run("up")
         assert "resumed-ok" in ga.exec("echo resumed-ok", timeout=60).stdout

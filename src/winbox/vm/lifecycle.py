@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import stat
 import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -113,6 +114,27 @@ class VM(VMNetMixin):
     def suspend(self) -> None:
         """Save VM state to disk (managedsave) for instant resume."""
         virsh_run("managedsave", self.name)
+
+    def managedsave_blockers(self) -> list[str]:
+        """Domain features that make ``managedsave`` impossible.
+
+        QEMU refuses to migrate (and so to save) a domain with an assigned
+        host device or a required invariant TSC. Empty when virsh fails —
+        the save attempt itself then reports the real error.
+        """
+        result = virsh_run("dumpxml", self.name, check=False)
+        if result.returncode != 0:
+            return []
+        try:
+            domain = ET.fromstring(result.stdout)
+        except ET.ParseError:
+            return []
+        blockers = []
+        if domain.find("devices/hostdev") is not None:
+            blockers.append("host device (hostdev) attached")
+        if domain.find("cpu/feature[@name='invtsc'][@policy='require']") is not None:
+            blockers.append("invariant TSC (invtsc) required")
+        return blockers
 
     def destroy(self) -> None:
         """Completely remove the VM, snapshots, NVRAM, and disk (but not ISOs)."""
