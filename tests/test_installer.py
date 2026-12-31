@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 from unittest.mock import MagicMock, patch, call
@@ -75,6 +76,18 @@ class TestRequiredTools:
 # ─── check_prereqs ──────────────────────────────────────────────────────────
 
 
+@pytest.fixture
+def no_host_prereqs():
+    """Keep check_prereqs host-independent: the /boot readability and
+    WINBOX_DIR/AppArmor checks read the real host otherwise."""
+    with (
+        patch("winbox.setup.installer.prereqs._kernels_unreadable", return_value=False),
+        patch("winbox.setup.installer.prereqs._hidden_winbox_dir", return_value=False),
+    ):
+        yield
+
+
+@pytest.mark.usefixtures("no_host_prereqs")
 class TestCheckPrereqs:
     @patch("winbox.setup.installer.prereqs.shutil.which")
     @patch("winbox.setup.installer.prereqs.Path.exists")
@@ -132,6 +145,91 @@ class TestCheckPrereqs:
         # Tools on PATH should not be reported as missing
         assert "qemu-system-x86_64" not in missing
         assert "virsh" not in missing
+
+    def test_reports_unreadable_kernels_and_hidden_winbox_dir(self, cfg):
+        with (
+            patch("winbox.setup.installer.prereqs.shutil.which", return_value="/usr/bin/x"),
+            patch("winbox.setup.installer.prereqs.Path.exists", return_value=True),
+            patch("winbox.setup.installer.prereqs._kernels_unreadable", return_value=True),
+            patch("winbox.setup.installer.prereqs._hidden_winbox_dir", return_value=True),
+        ):
+            missing = check_prereqs(cfg)
+        assert missing == [
+            "readable /boot/vmlinuz-* for guestfish "
+            "(Ubuntu ships them 0600: sudo chmod 0644 /boot/vmlinuz-*)",
+            "WINBOX_DIR outside hidden dirs (libvirt's virt-aa-helper AppArmor "
+            "profile denies @{HOME}/.*): set WINBOX_DIR=/path/visible",
+        ]
+
+    def test_hidden_winbox_dir_only_checked_with_cfg(self):
+        with (
+            patch("winbox.setup.installer.prereqs.shutil.which", return_value="/usr/bin/x"),
+            patch("winbox.setup.installer.prereqs.Path.exists", return_value=True),
+            patch("winbox.setup.installer.prereqs._hidden_winbox_dir", return_value=True) as hidden,
+        ):
+            assert check_prereqs() == []
+        hidden.assert_not_called()
+
+
+class TestKernelsUnreadable:
+    def _boot(self, tmp_path, mode):
+        boot = tmp_path / "boot"
+        boot.mkdir()
+        kernel = boot / "vmlinuz-6.14.0-37-generic"
+        kernel.write_bytes(b"\x00")
+        kernel.chmod(mode)
+        return boot
+
+    def test_readable_kernel(self, tmp_path):
+        from winbox.setup.installer.prereqs import _kernels_unreadable
+
+        assert _kernels_unreadable(self._boot(tmp_path, 0o644)) is False
+
+    @pytest.mark.skipif(os.geteuid() == 0, reason="root reads mode-000 files")
+    def test_unreadable_kernel(self, tmp_path):
+        from winbox.setup.installer.prereqs import _kernels_unreadable
+
+        assert _kernels_unreadable(self._boot(tmp_path, 0o000)) is True
+
+    def test_no_kernels(self, tmp_path):
+        from winbox.setup.installer.prereqs import _kernels_unreadable
+
+        assert _kernels_unreadable(tmp_path) is False
+
+
+class TestHiddenWinboxDir:
+    def _check(self, tmp_path, winbox_dir, flag="Y"):
+        from winbox.config import Config
+        from winbox.setup.installer.prereqs import _hidden_winbox_dir
+
+        flag_file = tmp_path / "enabled"
+        flag_file.write_text(f"{flag}\n")
+        with patch(
+            "winbox.setup.installer.prereqs.Path.home", return_value=tmp_path / "home"
+        ):
+            return _hidden_winbox_dir(Config(winbox_dir=winbox_dir), flag_file)
+
+    def test_hidden_dir_under_home(self, tmp_path):
+        assert self._check(tmp_path, tmp_path / "home" / ".winbox") is True
+
+    def test_nested_hidden_component(self, tmp_path):
+        assert self._check(tmp_path, tmp_path / "home" / ".local" / "vms") is True
+
+    def test_visible_dir_under_home(self, tmp_path):
+        assert self._check(tmp_path, tmp_path / "home" / "winbox") is False
+
+    def test_apparmor_disabled(self, tmp_path):
+        assert self._check(tmp_path, tmp_path / "home" / ".winbox", flag="N") is False
+
+    def test_outside_home_is_never_hidden(self, tmp_path):
+        assert self._check(tmp_path, tmp_path / "data" / ".winbox") is False
+
+    def test_missing_apparmor_flag(self, tmp_path):
+        from winbox.config import Config
+        from winbox.setup.installer.prereqs import _hidden_winbox_dir
+
+        cfg = Config(winbox_dir=Path.home() / ".winbox")
+        assert _hidden_winbox_dir(cfg, tmp_path / "absent") is False
 
 
 # ─── _find_mkisofs ──────────────────────────────────────────────────────────
@@ -1491,6 +1589,7 @@ class TestVerifyRunEx:
 # ─── hivexregedit prereq ────────────────────────────────────────────────────
 
 
+@pytest.mark.usefixtures("no_host_prereqs")
 class TestOfflineRegistryPrereq:
     """The win11 build disables Defender by editing the offline SYSTEM hive,
     which needs guestfish *and* hivexregedit. They come from different apt

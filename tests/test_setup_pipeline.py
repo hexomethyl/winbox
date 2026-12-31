@@ -123,7 +123,9 @@ class TestPrereqCheckIsProfileScoped:
 
         with patch("winbox.setup.installer.prereqs.shutil.which", side_effect=
                    lambda n: None if n in PROFILE_GATED_TOOLS else "/usr/bin/" + n), \
-             patch("winbox.setup.installer.prereqs.Path.exists", return_value=True):
+             patch("winbox.setup.installer.prereqs.Path.exists", return_value=True), \
+             patch("winbox.setup.installer.prereqs._kernels_unreadable", return_value=False), \
+             patch("winbox.setup.installer.prereqs._hidden_winbox_dir", return_value=False):
             missing = check_prereqs(cfg)
 
         assert missing == [], (

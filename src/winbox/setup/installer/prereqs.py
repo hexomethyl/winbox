@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -68,6 +69,38 @@ def _tool_required(tool: str, cfg: Config | None) -> bool:
     return bool(getattr(cfg.profile, flag))
 
 
+def _kernels_unreadable(boot: Path = Path("/boot")) -> bool:
+    """True when ``boot`` has kernels but none is readable by this user.
+
+    guestfish boots the host kernel in its appliance; Ubuntu installs
+    ``/boot/vmlinuz-*`` mode 0600, which makes it fail for non-root users.
+    """
+    kernels = list(boot.glob("vmlinuz-*"))
+    return bool(kernels) and not any(os.access(k, os.R_OK) for k in kernels)
+
+
+def _hidden_winbox_dir(
+    cfg: Config,
+    apparmor_flag: Path = Path("/sys/module/apparmor/parameters/enabled"),
+) -> bool:
+    """True when AppArmor is on and ``cfg.winbox_dir`` sits in a hidden
+    directory under ``$HOME``.
+
+    libvirt's virt-aa-helper profile denies ``@{HOME}/.*/**``, so it cannot
+    label disks, ISOs or shares there and the domain fails to start.
+    """
+    try:
+        if apparmor_flag.read_text().strip() != "Y":
+            return False
+    except OSError:
+        return False
+    try:
+        rel = Path(cfg.winbox_dir).resolve().relative_to(Path.home().resolve())
+    except ValueError:
+        return False
+    return any(part.startswith(".") for part in rel.parts)
+
+
 def check_prereqs(cfg: Config | None = None) -> list[str]:
     """Check for required system tools. Returns list of missing ones.
 
@@ -85,6 +118,16 @@ def check_prereqs(cfg: Config | None = None) -> list[str]:
         missing.append("virtiofsd")
     if not Path("/dev/kvm").exists():
         missing.append("/dev/kvm")
+    if _kernels_unreadable():
+        missing.append(
+            "readable /boot/vmlinuz-* for guestfish "
+            "(Ubuntu ships them 0600: sudo chmod 0644 /boot/vmlinuz-*)"
+        )
+    if cfg is not None and _hidden_winbox_dir(cfg):
+        missing.append(
+            "WINBOX_DIR outside hidden dirs (libvirt's virt-aa-helper AppArmor "
+            "profile denies @{HOME}/.*): set WINBOX_DIR=/path/visible"
+        )
     return missing
 
 
