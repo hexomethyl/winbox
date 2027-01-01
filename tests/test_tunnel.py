@@ -33,6 +33,16 @@ def cfg(tmp_path):
     return c
 
 
+@pytest.fixture(autouse=True)
+def _tunnel_state_in_tmp(cfg):
+    """tunnel_up records the active mode through _get_state(). Unpatched, that is
+    the real Config.load(), so every test that brought a tunnel up wrote
+    active-mode into the host's WINBOX_DIR, and the live `winbox tunnel`
+    commands then resolved the wrong mode. Tests needing other state re-patch it."""
+    with patch("winbox.mcp._tunnel._get_state", return_value=(cfg, MagicMock(), MagicMock())):
+        yield
+
+
 # ─── config ──────────────────────────────────────────────────────────────
 
 
@@ -329,6 +339,7 @@ class TestKvmHostRoutes:
 class TestMcpTunnelUpKvm:
     def test_kvm_up_happy(self, cfg):
         from winbox.mcp._tunnel import tunnel_up
+        from winbox.tunnel import load_active_mode
         vm = MagicMock()
         vm.ip.return_value = "192.168.122.169"
         ga = MagicMock()
@@ -339,6 +350,7 @@ class TestMcpTunnelUpKvm:
         assert result["mode"] == "kvm"
         assert result["vm_ip"] == "192.168.122.169"
         assert "subnets" not in result
+        assert load_active_mode(cfg) == "kvm"
 
     def test_kvm_up_no_vm_ip(self, cfg):
         from winbox.mcp._tunnel import tunnel_up
@@ -894,6 +906,7 @@ class TestInterfaceCreateTolerance:
 
     def test_tunnel_up_tolerates_busy_interface(self, cfg):
         from winbox.mcp._tunnel import tunnel_up
+        from winbox.tunnel import load_active_mode
         from winbox.tunnel.api import ApiError
         ga = MagicMock()
         ga.exec.return_value = MagicMock(stdout="OK")
@@ -910,9 +923,11 @@ class TestInterfaceCreateTolerance:
              patch("winbox.tunnel.api.start_tunnel"):
             result = json.loads(tunnel_up(mode="ligolo"))
             assert result["status"] == "tunnel_up"
+        assert load_active_mode(cfg) == "ligolo"
 
     def test_tunnel_up_tolerates_already_exists(self, cfg):
         from winbox.mcp._tunnel import tunnel_up
+        from winbox.tunnel import load_active_mode
         from winbox.tunnel.api import ApiError
         ga = MagicMock()
         ga.exec.return_value = MagicMock(stdout="OK")
@@ -929,6 +944,7 @@ class TestInterfaceCreateTolerance:
              patch("winbox.tunnel.api.start_tunnel"):
             result = json.loads(tunnel_up(mode="ligolo"))
             assert result["status"] == "tunnel_up"
+        assert load_active_mode(cfg) == "ligolo"
 
     def test_tunnel_up_fails_on_other_interface_error(self, cfg):
         from winbox.mcp._tunnel import tunnel_up
