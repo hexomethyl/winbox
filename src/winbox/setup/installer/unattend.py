@@ -370,19 +370,17 @@ def _define_via_xml_hook(cfg: Config, cmd: list[str]) -> None:
     console.print(f"[blue][*][/] Applying VM_XML_HOOK: {escape(cfg.vm_xml_hook)}")
     argv = shlex.split(cfg.vm_xml_hook)
     prog = argv[0] if argv else ""
-    if not prog or not (
-        shutil.which(prog)
-        or (os.path.isfile(prog) and os.access(prog, os.X_OK))
-    ):
+    if not prog or not (shutil.which(prog) or (os.path.isfile(prog) and os.access(prog, os.X_OK))):
         raise RuntimeError(f"VM_XML_HOOK is not an executable command: {prog}")
 
     printed = subprocess.run(
-        cmd + ["--print-xml", "--dry-run"], capture_output=True, text=True,
+        cmd + ["--print-xml", "--dry-run"],
+        capture_output=True,
+        text=True,
     )
     if printed.returncode != 0:
         raise RuntimeError(
-            f"virt-install --print-xml failed (exit {printed.returncode}): "
-            f"{printed.stderr.strip()}"
+            f"virt-install --print-xml failed (exit {printed.returncode}): {printed.stderr.strip()}"
         )
     docs = _split_domain_docs(printed.stdout)
     if len(docs) == 2:
@@ -391,16 +389,17 @@ def _define_via_xml_hook(cfg: Config, cmd: list[str]) -> None:
         phases = [("final", docs[0])]
     else:
         raise RuntimeError(
-            f"virt-install --print-xml produced {len(docs)} <domain> documents, "
-            f"expected 1 or 2"
+            f"virt-install --print-xml produced {len(docs)} <domain> documents, expected 1 or 2"
         )
 
     hooked: dict[str, str] = {}
     for phase, xml in phases:
         result = subprocess.run(
-            argv, input=xml, capture_output=True, text=True,
-            env={**os.environ, "WINBOX_XML_PHASE": phase,
-                 "WINBOX_VM_NAME": cfg.vm_name},
+            argv,
+            input=xml,
+            capture_output=True,
+            text=True,
+            env={**os.environ, "WINBOX_XML_PHASE": phase, "WINBOX_VM_NAME": cfg.vm_name},
         )
         if result.returncode != 0:
             raise RuntimeError(
@@ -419,8 +418,7 @@ def _define_via_xml_hook(cfg: Config, cmd: list[str]) -> None:
         name = root.findtext("name")
         if name != cfg.vm_name:
             raise RuntimeError(
-                f"VM_XML_HOOK renamed the domain to {name!r}; "
-                f"it must stay {cfg.vm_name!r}"
+                f"VM_XML_HOOK renamed the domain to {name!r}; it must stay {cfg.vm_name!r}"
             )
         hooked[phase] = out + "\n"
 
@@ -428,7 +426,10 @@ def _define_via_xml_hook(cfg: Config, cmd: list[str]) -> None:
     try:
         for phase, xml in hooked.items():
             with tempfile.NamedTemporaryFile(
-                "w", prefix=f"winbox-{phase}-", suffix=".xml", delete=False,
+                "w",
+                prefix=f"winbox-{phase}-",
+                suffix=".xml",
+                delete=False,
             ) as f:
                 paths[phase] = f.name
                 f.write(xml)
