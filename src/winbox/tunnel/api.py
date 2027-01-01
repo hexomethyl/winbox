@@ -86,7 +86,9 @@ def delete_interface(cfg: Config, token: str, name: str) -> str:
 
 def add_routes(cfg: Config, token: str, interface: str, routes: list[str]) -> str:
     resp = _request(
-        cfg, "POST", "/api/v1/routes",
+        cfg,
+        "POST",
+        "/api/v1/routes",
         {"Interface": interface, "Route": routes},
         token=token,
     )
@@ -95,7 +97,9 @@ def add_routes(cfg: Config, token: str, interface: str, routes: list[str]) -> st
 
 def delete_route(cfg: Config, token: str, interface: str, route: str) -> str:
     resp = _request(
-        cfg, "DELETE", "/api/v1/routes",
+        cfg,
+        "DELETE",
+        "/api/v1/routes",
         {"Interface": interface, "Route": route},
         token=token,
     )
@@ -104,7 +108,9 @@ def delete_route(cfg: Config, token: str, interface: str, route: str) -> str:
 
 def start_tunnel(cfg: Config, token: str, agent_id: int, interface: str) -> str:
     resp = _request(
-        cfg, "POST", f"/api/v1/tunnel/{agent_id}",
+        cfg,
+        "POST",
+        f"/api/v1/tunnel/{agent_id}",
         {"Interface": interface},
         token=token,
     )
@@ -123,3 +129,50 @@ def list_interfaces(cfg: Config, token: str) -> dict[str, Any]:
 def list_listeners(cfg: Config, token: str) -> list[dict]:
     resp = _request(cfg, "GET", "/api/v1/listeners", token=token)
     return resp or []
+
+
+def first_agent_id(cfg: Config, token: str) -> int | None:
+    """Return the ID of the first connected agent, or None."""
+    agent_list = agents(cfg, token)
+    if not agent_list:
+        return None
+    return agent_list[0].get("id") or agent_list[0].get("ID")
+
+
+def create_listener(
+    cfg: Config,
+    token: str,
+    agent_id: int,
+    listener_addr: str,
+    redirect_addr: str,
+    network: str = "tcp",
+) -> str:
+    resp = _request(
+        cfg,
+        "POST",
+        "/api/v1/listeners",
+        {
+            "AgentID": agent_id,
+            "ListenerAddr": listener_addr,
+            "RedirectAddr": redirect_addr,
+            "Network": network,
+        },
+        token=token,
+    )
+    return resp.get("message", "")
+
+
+def delete_listener(
+    cfg: Config,
+    token: str,
+    listener_id: int,
+    agent_id: int,
+) -> str:
+    resp = _request(
+        cfg,
+        "DELETE",
+        "/api/v1/listeners",
+        {"ListenerID": listener_id, "AgentID": agent_id},
+        token=token,
+    )
+    return resp.get("message", "")
