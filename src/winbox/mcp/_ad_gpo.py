@@ -5,8 +5,8 @@ from __future__ import annotations
 import json as _json
 
 from winbox.ad import require_server
-from winbox.mcp import mcp
 from winbox.mcp import _common as _mcp_common
+from winbox.mcp import mcp
 from winbox.mcp._common import (
     _format_exec_result,
     _guest_errors,
@@ -75,23 +75,29 @@ def ad_gpo_edit(
 
     with _guest_errors(vm):
         result = ga.exec_powershell(
-            render_ps("ad_gpo_edit",
-                      gpo_name=ps_quote(name), key=ps_quote(key),
-                      value_name=ps_quote(value_name),
-                      reg_type=reg_type, value=ps_quote(value)),
+            render_ps(
+                "ad_gpo_edit",
+                gpo_name=ps_quote(name),
+                key=ps_quote(key),
+                value_name=ps_quote(value_name),
+                reg_type=reg_type,
+                value=ps_quote(value),
+            ),
             timeout=timeout,
         )
     if result.exitcode != 0:
         return _format_exec_result(result)
 
-    return _json.dumps({
-        "name": name,
-        "key": key,
-        "value_name": value_name,
-        "reg_type": reg_type,
-        "value": value,
-        "updated": True,
-    })
+    return _json.dumps(
+        {
+            "name": name,
+            "key": key,
+            "value_name": value_name,
+            "reg_type": reg_type,
+            "value": value,
+            "updated": True,
+        }
+    )
 
 
 @mcp.tool()
@@ -163,11 +169,38 @@ def ad_gpo_link(name: str, target: str, timeout: int = 30) -> str:
 
     with _guest_errors(vm):
         result = ga.exec_powershell(
-            render_ps("ad_gpo_link", gpo_name=ps_quote(name),
-                      target=ps_quote(target)),
+            render_ps("ad_gpo_link", gpo_name=ps_quote(name), target=ps_quote(target)),
             timeout=timeout,
         )
     if result.exitcode != 0:
         return _format_exec_result(result)
 
     return _json.dumps({"name": name, "target": target, "linked": True})
+
+
+@mcp.tool()
+def ad_gpo_gpupdate(target: str | None = None, timeout: int = 180) -> str:
+    """Force a Group Policy update on the local machine or a remote computer.
+
+    Args:
+        target: Remote computer name (default: local machine).
+        timeout: Execution timeout in seconds (default 180).
+    """
+    cfg, vm, ga = _mcp_common._ensure_vm_ready()
+    require_server(cfg)
+
+    with _guest_errors(vm):
+        if target:
+            from winbox.ps import ps_quote
+
+            result = ga.exec_powershell(
+                f"Invoke-GPUpdate -Computer '{ps_quote(target)}' -Force"
+                " -RandomDelayInMinutes 0 -ErrorAction Stop",
+                timeout=timeout,
+            )
+        else:
+            result = ga.exec("gpupdate /force", timeout=timeout)
+
+    if result.exitcode != 0:
+        return _format_exec_result(result)
+    return _json.dumps({"gpupdate": True, "target": target or "localhost"})

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "winbox"
-version = "2.2.0"
+version = "2.4.1"
 description = "Isolated Windows vulnerability-research platform for Kali and AI agents"
 requires-python = ">=3.10"
 license = {text = "MIT"}
@@ -37,7 +37,7 @@ Issues = "https://github.com/totekuh/winbox/issues"
 winbox = "winbox.cli:cli"
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "pytest-cov>=4.0"]
+dev = ["pytest>=8.0", "pytest-cov>=4.0", "ruff>=0.8.0", "mypy>=1.11.0"]
 mcp = ["mcp>=1.29.1,<2"]
 
 [tool.hatch.build.targets.wheel]
@@ -52,3 +52,47 @@ addopts = ["-m", "not integration"]
 markers = [
     "integration: end-to-end tests requiring a running VM (run with -m integration)",
 ]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "W"]
+ignore = [
+    "E402",
+    "E501",
+    "E701",
+    "E702",
+    "E741",
+    "F401",
+    "F541",
+    "F821",
+    "F841",
+    "UP035",
+    "UP037",
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["winbox"]
+
+[tool.mypy]
+python_version = "3.10"
+strict = false
+ignore_missing_imports = true
+warn_unused_configs = true
+warn_unused_ignores = false
+warn_return_any = true
+warn_unreachable = true
+check_untyped_defs = true
+
+[[tool.mypy.overrides]]
+module = [
+    "winbox.cli.*",
+    "winbox.mcp.*",
+    "winbox.kdbg.*",
+    "winbox.tunnel.*",
+    "winbox.vm.*",
+    "winbox.setup.*",
+]
+ignore_errors = true
