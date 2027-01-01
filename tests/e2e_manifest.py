@@ -43,7 +43,11 @@ CLI_COVERAGE: dict[str, tuple[str, str]] = {
     "kdbg": (GROUP, ""),
     "net": (GROUP, ""),
     "sinkhole": (GROUP, ""),
+    "perf": (GROUP, ""),
+    "proxy": (GROUP, ""),
+    "resources": (GROUP, ""),
     "tunnel": (GROUP, ""),
+    "tunnel listener": (GROUP, ""),
     "tunnel route": (GROUP, ""),
     "tools": (GROUP, ""),
 
@@ -112,6 +116,10 @@ CLI_COVERAGE: dict[str, tuple[str, str]] = {
     "ad user create": (EXCLUDED, "requires a promoted DC"),
     "ad user delete": (EXCLUDED, "requires a promoted DC"),
     "ad user list": (EXCLUDED, "requires a promoted DC"),
+    "ad user enable": (EXCLUDED, "requires a promoted DC"),
+    "ad user disable": (EXCLUDED, "requires a promoted DC"),
+    "ad user reset-password": (EXCLUDED, "requires a promoted DC"),
+    "ad user unlock": (EXCLUDED, "requires a promoted DC"),
     "ad group": (GROUP, ""),
     "ad group create": (EXCLUDED, "requires a promoted DC"),
     "ad group delete": (EXCLUDED, "requires a promoted DC"),
@@ -128,6 +136,7 @@ CLI_COVERAGE: dict[str, tuple[str, str]] = {
     "ad gpo remove": (EXCLUDED, "requires a promoted DC with GPMC"),
     "ad gpo list": (EXCLUDED, "requires a promoted DC with GPMC"),
     "ad gpo link": (EXCLUDED, "requires a promoted DC with GPMC"),
+    "ad gpo gpupdate": (EXCLUDED, "requires a promoted DC"),
     "ad computer": (GROUP, ""),
     "ad computer list": (EXCLUDED, "requires a promoted DC"),
 
@@ -172,7 +181,7 @@ CLI_COVERAGE: dict[str, tuple[str, str]] = {
     "tunnel up": (EXCLUDED, "requires ligolo-proxy on PATH, a running VM, "
                             "and a reachable target network"),
     "tunnel down": (EXCLUDED, "requires a running tunnel"),
-    "tunnel status": (EXCLUDED, "requires ligolo-proxy"),
+    "tunnel status": (LIVE, ""),
     "tunnel route add": (EXCLUDED, "requires a running tunnel"),
     "tunnel route rm": (EXCLUDED, "requires a running tunnel"),
 
@@ -278,6 +287,26 @@ CLI_COVERAGE: dict[str, tuple[str, str]] = {
     "kdbg cont-cancel": (EXCLUDED, "paired with cont-start; socket-integrated"),
     "kdbg step": (EXCLUDED, "single-steps a halted guest; see kdbg cont"),
     "kdbg interrupt": (EXCLUDED, "halts the guest CPU; see kdbg cont"),
+
+    # Perf tuning
+    "perf disable": (LIVE, ""),
+    "perf enable": (LIVE, ""),
+    "perf status": (LIVE, ""),
+
+    # Proxy (chisel SOCKS5)
+    "proxy up": (EXCLUDED, "requires chisel on PATH and a running VM"),
+    "proxy down": (LIVE, ""),
+    "proxy status": (LIVE, ""),
+
+    # VM resources
+    "resources set": (EXCLUDED, "requires VM shut off; covered by test_resources_e2e"),
+    "resources status": (LIVE, ""),
+
+    # Tunnel enhancements
+    "tunnel listener add": (EXCLUDED, "requires a running ligolo tunnel with agent"),
+    "tunnel listener ls": (EXCLUDED, "requires a running ligolo tunnel"),
+    "tunnel listener rm": (EXCLUDED, "requires a running ligolo tunnel with listener"),
+    "tunnel route ls": (LIVE, ""),
 }
 
 
@@ -320,9 +349,26 @@ MCP_COVERAGE: dict[str, tuple[str, str]] = {
     "net_connect": (LIVE, ""),
     "tunnel_up": (EXCLUDED, "requires ligolo-proxy on PATH, a running VM, "
                             "and a reachable target network"),
-    "tunnel_down": (EXCLUDED, "requires a running tunnel"),
+    "tunnel_down": (LIVE, ""),
     "tunnel_route": (EXCLUDED, "requires a running tunnel"),
-    "tunnel_status": (EXCLUDED, "requires ligolo-proxy"),
+    "tunnel_status": (LIVE, ""),
+    "tunnel_routes": (LIVE, ""),
+    "tunnel_listener": (EXCLUDED, "requires a running ligolo tunnel with agent"),
+    "tunnel_listeners": (EXCLUDED, "requires a running ligolo tunnel"),
+
+    # Perf tuning
+    "perf_disable": (LIVE, ""),
+    "perf_enable": (LIVE, ""),
+    "perf_status": (LIVE, ""),
+
+    # Proxy (chisel SOCKS5)
+    "proxy_up": (EXCLUDED, "requires chisel on PATH and a running VM"),
+    "proxy_down": (LIVE, ""),
+    "proxy_status": (LIVE, ""),
+
+    # VM resources
+    "vm_resources": (LIVE, ""),
+    "vm_resources_set": (EXCLUDED, "requires VM shut off; covered by test_resources_e2e"),
     "net_unplug": (LIVE, "including the persistent (next-boot) write"),
     "net_status": (LIVE, ""),
 
@@ -361,6 +407,10 @@ MCP_COVERAGE: dict[str, tuple[str, str]] = {
     "ad_user_create": (EXCLUDED, "requires a promoted DC"),
     "ad_user_delete": (EXCLUDED, "requires a promoted DC"),
     "ad_user_list": (EXCLUDED, "requires a promoted DC"),
+    "ad_user_enable": (EXCLUDED, "requires a promoted DC"),
+    "ad_user_disable": (EXCLUDED, "requires a promoted DC"),
+    "ad_user_reset_password": (EXCLUDED, "requires a promoted DC"),
+    "ad_user_unlock": (EXCLUDED, "requires a promoted DC"),
     "ad_group_create": (EXCLUDED, "requires a promoted DC"),
     "ad_group_delete": (EXCLUDED, "requires a promoted DC"),
     "ad_group_list": (EXCLUDED, "requires a promoted DC"),
@@ -374,6 +424,7 @@ MCP_COVERAGE: dict[str, tuple[str, str]] = {
     "ad_gpo_remove": (EXCLUDED, "requires a promoted DC with GPMC"),
     "ad_gpo_list": (EXCLUDED, "requires a promoted DC with GPMC"),
     "ad_gpo_link": (EXCLUDED, "requires a promoted DC with GPMC"),
+    "ad_gpo_gpupdate": (EXCLUDED, "requires a promoted DC"),
     "ad_dfs_create": (EXCLUDED, "requires a promoted DC with DFS"),
     "ad_dfs_add_target": (EXCLUDED, "requires a promoted DC with DFS"),
     "ad_dfs_delete": (EXCLUDED, "requires a promoted DC with DFS"),
@@ -496,6 +547,10 @@ CLI_EXCLUSION_UNIT_TESTS: dict[str, str] = {
     "ad user create": "tests/test_ad.py",
     "ad user delete": "tests/test_ad.py",
     "ad user list": "tests/test_ad.py",
+    "ad user enable": "tests/test_ad_objects.py",
+    "ad user disable": "tests/test_ad_objects.py",
+    "ad user reset-password": "tests/test_ad_objects.py",
+    "ad user unlock": "tests/test_ad_objects.py",
     "ad group create": "tests/test_ad.py",
     "ad group delete": "tests/test_ad.py",
     "ad group list": "tests/test_ad.py",
@@ -509,6 +564,7 @@ CLI_EXCLUSION_UNIT_TESTS: dict[str, str] = {
     "ad gpo remove": "tests/test_ad.py",
     "ad gpo list": "tests/test_ad.py",
     "ad gpo link": "tests/test_ad.py",
+    "ad gpo gpupdate": "tests/test_ad_objects.py",
     "ad computer list": "tests/test_ad.py",
     "binfmt enable": "tests/test_binfmt.py",
     "binfmt disable": "tests/test_binfmt.py",
@@ -530,9 +586,13 @@ CLI_EXCLUSION_UNIT_TESTS: dict[str, str] = {
     "kdbg ghidra cancel": "tests/test_kdbg_decomp_prepare.py",
     "tunnel up": "tests/test_tunnel.py",
     "tunnel down": "tests/test_tunnel.py",
-    "tunnel status": "tests/test_tunnel.py",
     "tunnel route add": "tests/test_tunnel.py",
     "tunnel route rm": "tests/test_tunnel.py",
+    "tunnel listener add": "tests/test_tunnel.py",
+    "tunnel listener ls": "tests/test_tunnel.py",
+    "tunnel listener rm": "tests/test_tunnel.py",
+    "proxy up": "tests/test_proxy.py",
+    "resources set": "tests/test_resources.py",
 }
 
 MCP_EXCLUSION_UNIT_TESTS: dict[str, str] = {
@@ -555,6 +615,10 @@ MCP_EXCLUSION_UNIT_TESTS: dict[str, str] = {
     "ad_user_create": "tests/test_ad_mcp.py",
     "ad_user_delete": "tests/test_ad_mcp.py",
     "ad_user_list": "tests/test_ad_mcp.py",
+    "ad_user_enable": "tests/test_ad_mcp.py",
+    "ad_user_disable": "tests/test_ad_mcp.py",
+    "ad_user_reset_password": "tests/test_ad_mcp.py",
+    "ad_user_unlock": "tests/test_ad_mcp.py",
     "ad_group_create": "tests/test_ad_mcp.py",
     "ad_group_delete": "tests/test_ad_mcp.py",
     "ad_group_list": "tests/test_ad_mcp.py",
@@ -568,13 +632,16 @@ MCP_EXCLUSION_UNIT_TESTS: dict[str, str] = {
     "ad_gpo_remove": "tests/test_ad_mcp.py",
     "ad_gpo_list": "tests/test_ad_mcp.py",
     "ad_gpo_link": "tests/test_ad_mcp.py",
+    "ad_gpo_gpupdate": "tests/test_ad_mcp.py",
     "ad_dfs_create": "tests/test_ad_mcp.py",
     "ad_dfs_add_target": "tests/test_ad_mcp.py",
     "ad_dfs_delete": "tests/test_ad_mcp.py",
     "ad_dfs_list": "tests/test_ad_mcp.py",
     "ad_computer_list": "tests/test_ad_mcp.py",
     "tunnel_up": "tests/test_tunnel.py",
-    "tunnel_down": "tests/test_tunnel.py",
     "tunnel_route": "tests/test_tunnel.py",
-    "tunnel_status": "tests/test_tunnel.py",
+    "tunnel_listener": "tests/test_tunnel.py",
+    "tunnel_listeners": "tests/test_tunnel.py",
+    "proxy_up": "tests/test_proxy.py",
+    "vm_resources_set": "tests/test_resources.py",
 }
