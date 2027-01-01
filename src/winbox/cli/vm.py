@@ -11,8 +11,7 @@ from rich.markup import escape
 
 from winbox.cli import console, ensure_running, needs_vm
 from winbox.config import Config
-from winbox.vm import GuestAgent, GuestAgentError
-from winbox.vm import VM, VMState
+from winbox.vm import VM, GuestAgent, GuestAgentError, VMState
 
 
 def _graceful_shutdown(vm: VM, ga: GuestAgent, *, timeout: int = 60) -> None:
@@ -36,7 +35,12 @@ def _graceful_shutdown(vm: VM, ga: GuestAgent, *, timeout: int = 60) -> None:
 
 
 @click.command()
-@click.option("--reboot", "-r", is_flag=True, help="If the VM is already running, shut it down first and start it again.")
+@click.option(
+    "--reboot",
+    "-r",
+    is_flag=True,
+    help="If the VM is already running, shut it down first and start it again.",
+)
 @click.pass_context
 def up(ctx: click.Context, reboot: bool) -> None:
     """Start or resume the VM."""
@@ -62,9 +66,11 @@ def up(ctx: click.Context, reboot: bool) -> None:
 
 @click.command()
 @click.option(
-    "--force", "-f", is_flag=True,
+    "--force",
+    "-f",
+    is_flag=True,
     help="Hard power-off (virsh destroy) instead of a graceful shutdown. "
-         "Works when the VM is paused or wedged.",
+    "Works when the VM is paused or wedged.",
 )
 @click.pass_context
 def down(ctx: click.Context, force: bool) -> None:
@@ -100,8 +106,10 @@ def down(ctx: click.Context, force: bool) -> None:
 
     try:
         from winbox.tunnel import proxy as _tun_proxy
+
         if _tun_proxy.is_running(cfg):
             from winbox.tunnel import api as _tun_api
+
             console.print("[blue][*][/] Tearing down tunnel...")
             try:
                 _tok = _tun_api.auth(cfg)
@@ -209,15 +217,19 @@ def status(ctx: click.Context) -> None:
     disk = vm.disk_usage()
     if disk is not None:
         from winbox.utils import human_size
+
         console.print(f"  Disk:    {human_size(disk)}")
 
     if cfg.tools_dir.exists():
-        tool_count = sum(1 for f in cfg.tools_dir.iterdir() if f.is_file() and not f.name.startswith("."))
+        tool_count = sum(
+            1 for f in cfg.tools_dir.iterdir() if f.is_file() and not f.name.startswith(".")
+        )
         console.print(f"  Tools:   {tool_count} files")
 
     if cfg.loot_dir.exists():
         loot_count = sum(
-            1 for f in cfg.loot_dir.rglob("*")
+            1
+            for f in cfg.loot_dir.rglob("*")
             if f.is_file() and not f.is_relative_to(cfg.jobs_log_dir)
         )
         console.print(f"  Loot:    {loot_count} files")
@@ -297,18 +309,34 @@ def restore(ctx: click.Context, name: str) -> None:
 @click.command()
 @needs_vm()
 def vnc(cfg: Config, vm: VM, ga: GuestAgent) -> None:
-    """Open the VM display in virt-manager."""
-    if not shutil.which("virt-manager"):
-        console.print("[red][-][/] virt-manager not found. Install with: [bold]apt install virt-manager[/]")
+    """Open the VM display with auto-resize via remote-viewer (SPICE)."""
+    import signal
+
+    from winbox.vm.virsh import virsh_run
+
+    if not shutil.which("remote-viewer"):
+        console.print(
+            "[red][-][/] remote-viewer not found. Install with: [bold]apt install virt-viewer[/]"
+        )
         raise SystemExit(1)
 
-    console.print(f"[blue][*][/] Opening virt-manager console for {cfg.vm_name}")
+    # Kill any existing SPICE viewers — SPICE allows only one client.
+    for proc_name in ("remote-viewer", "virt-manager"):
+        result = subprocess.run(
+            ["pkill", "-f", proc_name],
+            capture_output=True,
+            check=False,
+        )
+
+    result = virsh_run("domdisplay", cfg.vm_name)
+    display_uri = result.stdout.strip()
+    console.print(f"[blue][*][/] Opening remote-viewer ({display_uri})")
     subprocess.Popen(
-        ["virt-manager", "--connect", "qemu:///system", "--show-domain-console", cfg.vm_name],
+        ["remote-viewer", display_uri],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
-    console.print("[green][+][/] virt-manager launched")
+    console.print("[green][+][/] remote-viewer launched")
 
 
 REGISTER = ("VM Lifecycle", [up, down, suspend, destroy, status, snapshot, restore, vnc])

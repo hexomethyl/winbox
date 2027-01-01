@@ -18,7 +18,7 @@ pip install -e '.[mcp]'
 claude mcp add winbox -- winbox mcp
 ```
 
-## Available tools (144)
+## Available tools (160)
 
 ### VM lifecycle
 
@@ -84,6 +84,10 @@ claude mcp add winbox -- winbox mcp
 | `ad_user_create(sam, password, upn?, ou?, timeout?)` | Create a domain user account. |
 | `ad_user_delete(sam, timeout?)` | Delete a domain user account. |
 | `ad_user_list(ou?, timeout?)` | List domain users as JSON. |
+| `ad_user_enable(sam, timeout?)` | Enable a domain user account. |
+| `ad_user_disable(sam, timeout?)` | Disable a domain user account. |
+| `ad_user_reset_password(sam, password, timeout?)` | Reset password for a domain user account. |
+| `ad_user_unlock(sam, timeout?)` | Unlock a locked-out domain user account. |
 | `ad_group_create(name, scope?, ou?, timeout?)` | Create an AD security group (Global/Universal/DomainLocal). |
 | `ad_group_delete(name, timeout?)` | Delete an AD group. |
 | `ad_group_list(timeout?)` | List AD groups (excluding builtins) as JSON. |
@@ -97,6 +101,7 @@ claude mcp add winbox -- winbox mcp
 | `ad_gpo_remove(name, timeout?)` | Delete a Group Policy object. |
 | `ad_gpo_list(timeout?)` | List all GPOs as JSON. |
 | `ad_gpo_link(name, target, timeout?)` | Link a GPO to an organizational unit. |
+| `ad_gpo_gpupdate(target?, timeout?)` | Force a Group Policy update (local or remote computer). |
 | `ad_dfs_create(namespace, target, timeout?)` | Create a domain-based DFS namespace (DomainV2). Installs DFS feature if needed. |
 | `ad_dfs_add_target(namespace, folder, target, timeout?)` | Add a folder target to an existing DFS namespace. |
 | `ad_dfs_delete(namespace, timeout?)` | Remove a DFS namespace. |
@@ -133,14 +138,40 @@ claude mcp add winbox -- winbox mcp
 |------|-------------|
 | `net_status()` | JSON: link state (live + next-boot), nwfilter status, internet reachability |
 
-### Tunnel (ligolo-ng)
+### Tunnel (KVM routing + ligolo-ng)
 
 | Tool | Description |
 |------|-------------|
-| `tunnel_up(subnets, interface?)` | Start a ligolo-ng tunnel — route subnets through the VM's VPN/Zscaler |
-| `tunnel_down()` | Stop the tunnel, kill agent, clean up |
+| `tunnel_up(mode?, interface?)` | Bring tunnel up — KVM routing (default) or ligolo-ng |
+| `tunnel_down(mode?)` | Stop the tunnel, clean up routes and processes |
 | `tunnel_route(add?, remove?, interface?)` | Hot add/remove subnet routes on a running tunnel |
-| `tunnel_status()` | JSON: proxy state, agents, interfaces, routes |
+| `tunnel_routes(mode?)` | List active routes for the current tunnel mode |
+| `tunnel_status()` | JSON: proxy state, agents, interfaces, routes (both modes) |
+| `tunnel_listener(action, port?, to?, agent_id?)` | Manage ligolo listener port forwards |
+| `tunnel_listeners(agent_id?)` | List active ligolo listeners |
+
+### SOCKS5 proxy (chisel)
+
+| Tool | Description |
+|------|-------------|
+| `proxy_up(port?)` | Start chisel SOCKS5 proxy through the VM |
+| `proxy_down()` | Stop the proxy server and kill the VM client |
+| `proxy_status()` | JSON: server PID, port, client status |
+
+### Performance tuning
+
+| Tool | Description |
+|------|-------------|
+| `perf_disable()` | Disable Windows visual effects, transparency, search indexer |
+| `perf_enable()` | Re-enable Windows visual effects to defaults |
+| `perf_status()` | JSON: current visual effect and service settings |
+
+### VM resources
+
+| Tool | Description |
+|------|-------------|
+| `vm_resources()` | JSON: current CPU count, RAM, topology |
+| `vm_resources_set(cpus?, ram_mb?)` | Change CPU/RAM allocation (VM must be shut off) |
 
 ### Named pipes
 

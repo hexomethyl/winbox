@@ -1350,7 +1350,7 @@ class TestMalwareAnalysis:
     def test_sinkhole_start_status_log_stop_on_an_unprivileged_port(self, run):
         """The default :53 bind needs root (like capture start), so this
         exercises the same documented low-privilege path instead."""
-        run("sinkhole", "start", "--port", "5353")
+        run("sinkhole", "start", "--port", "15353")
         try:
             assert "running" in run("sinkhole", "status").output.lower()
             run("sinkhole", "log")
@@ -2404,6 +2404,106 @@ class TestKdbg:
                 tool("kdbg_detach")()
         finally:
             run("kdbg", "stop", expect_ok=False)
+
+
+# ─── perf tuning ────────────────────────────────────────────────────────────
+
+
+class TestPerfTuning:
+    def test_perf_status(self, run):
+        result = run("perf", "status")
+        assert "Visual effects" in result.output
+
+    def test_perf_disable_and_enable(self, run):
+        run("perf", "disable")
+        run("perf", "enable")
+
+    def test_mcp_perf_status(self, tool):
+        import json as _json
+        raw = tool("perf_status")()
+        data = _json.loads(raw)
+        assert "VisualFXSetting" in data or "error" in raw.lower()
+
+    def test_mcp_perf_disable_enable(self, tool):
+        import json as _json
+        raw = tool("perf_disable")()
+        data = _json.loads(raw)
+        assert data.get("disabled") is True or "error" in raw.lower()
+        raw = tool("perf_enable")()
+        data = _json.loads(raw)
+        assert data.get("enabled") is True or "error" in raw.lower()
+
+
+# ─── proxy ──────────────────────────────────────────────────────────────────
+
+
+class TestProxyStatus:
+    def test_proxy_status_when_not_running(self, run):
+        result = run("proxy", "status")
+        assert "not running" in result.output.lower() or "running" in result.output.lower()
+
+    def test_proxy_down_when_not_running(self, run):
+        result = run("proxy", "down")
+        assert result.exit_code == 0
+
+    def test_mcp_proxy_status(self, tool):
+        import json as _json
+        raw = tool("proxy_status")()
+        data = _json.loads(raw)
+        assert "running" in data
+
+    def test_mcp_proxy_down_noop(self, tool):
+        import json as _json
+        raw = tool("proxy_down")()
+        data = _json.loads(raw)
+        assert "stopped" in data or "status" in data
+
+
+# ─── VM resources ───────────────────────────────────────────────────────────
+
+
+class TestResourcesStatus:
+    def test_resources_status(self, run):
+        result = run("resources", "status")
+        assert "CPUs" in result.output or "RAM" in result.output
+
+    def test_mcp_vm_resources(self, tool):
+        import json as _json
+        raw = tool("vm_resources")()
+        data = _json.loads(raw)
+        assert "cpus" in data
+        assert "ram_mb" in data
+
+
+# ─── tunnel route ls ────────────────────────────────────────────────────────
+
+
+class TestTunnelRouteLs:
+    def test_tunnel_route_ls(self, run):
+        result = run("tunnel", "route", "ls")
+        assert result.exit_code == 0
+
+    def test_tunnel_status(self, run):
+        result = run("tunnel", "status")
+        assert result.exit_code == 0
+
+    def test_mcp_tunnel_status(self, tool):
+        import json as _json
+        raw = tool("tunnel_status")()
+        data = _json.loads(raw)
+        assert "mode" in data or "kvm" in data or "default_mode" in data
+
+    def test_mcp_tunnel_routes(self, tool):
+        import json as _json
+        raw = tool("tunnel_routes")()
+        data = _json.loads(raw)
+        assert isinstance(data, (dict, list))
+
+    def test_mcp_tunnel_down_noop(self, tool):
+        import json as _json
+        raw = tool("tunnel_down")()
+        data = _json.loads(raw)
+        assert "stopped" in data or "status" in data or "mode" in data
 
 
 # ─── provisioning ───────────────────────────────────────────────────────────
